@@ -704,7 +704,11 @@
     }
   }
 
-  // ---- WebSocket Connection Manager ----
+  // ---- Real-Time Transport Manager (WebSocket Local + Fast HTTP Sync on Vercel) ----
+  let pollTimer = null;
+  let pollInFlight = false;
+  let useHttpMode = !['localhost', '127.0.0.1'].includes(location.hostname);
+
   function updateLiveBadge(connected) {
     const b = $('liveBadge');
     const txt = $('liveBadgeText');
@@ -713,11 +717,61 @@
       txt.textContent = 'TV LIVE • REAL-TIME';
     } else {
       b.className = 'live-badge connecting';
-      txt.textContent = 'RECONNECTING...';
+      txt.textContent = 'CONNECTING...';
     }
   }
 
+  function buildSnapshotQuery() {
+    const p = new URLSearchParams({
+      symbol: state.symbol,
+      tf: state.tf,
+      fast_ema: String(state.params.fast_ema),
+      slow_ema: String(state.params.slow_ema),
+      trend_ema: String(state.params.trend_ema),
+      rsi_period: String(state.params.rsi_period),
+      atr_period: String(state.params.atr_period),
+      sl_mult: String(state.params.sl_mult),
+      rr_ratio: String(state.params.rr_ratio),
+      use_trend: state.params.use_trend ? '1' : '0',
+      use_rsi: state.params.use_rsi ? '1' : '0',
+      require_engulfing: state.params.require_engulfing ? '1' : '0',
+      require_smc_bias: state.params.require_smc_bias ? '1' : '0',
+    });
+    return `/api/snapshot?${p.toString()}`;
+  }
+
+  async function fetchSnapshotHttp() {
+    if (pollInFlight) return;
+    pollInFlight = true;
+    const t0 = Date.now();
+    try {
+      const res = await fetch(buildSnapshotQuery(), { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (data && data.status === 'OK') {
+        data.server_ts_ms = t0;
+        handleSnapshot(data);
+        $('latencyMs').textContent = `${Date.now() - t0} ms`;
+      }
+    } catch (_) {
+      updateLiveBadge(false);
+    } finally {
+      pollInFlight = false;
+    }
+  }
+
+  function startHttpLiveSync() {
+    useHttpMode = true;
+    clearInterval(pollTimer);
+    fetchSnapshotHttp();
+    pollTimer = setInterval(fetchSnapshotHttp, 2500);
+  }
+
   function connectWebSocket() {
+    if (useHttpMode) {
+      startHttpLiveSync();
+      return;
+    }
     if (state.ws) {
       try { state.ws.close(); } catch (_) {}
     }
@@ -725,10 +779,12 @@
     const url = `${proto}://${location.host}/ws?symbol=${encodeURIComponent(state.symbol)}&tf=${encodeURIComponent(state.tf)}`;
     updateLiveBadge(false);
 
+    let opened = false;
     const ws = new WebSocket(url);
     state.ws = ws;
 
     ws.onopen = () => {
+      opened = true;
       ws.send(JSON.stringify({ type: 'update_params', params: state.params }));
     };
 
@@ -744,6 +800,10 @@
     };
 
     ws.onclose = () => {
+      if (!opened) {
+        startHttpLiveSync();
+        return;
+      }
       updateLiveBadge(false);
       clearTimeout(state.reconnectTimer);
       state.reconnectTimer = setTimeout(connectWebSocket, 2200);
@@ -764,7 +824,9 @@
     $('chartLoader').classList.remove('hidden');
     $('rmContract').value = detectContractSize(symbol);
 
-    if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+    if (useHttpMode) {
+      fetchSnapshotHttp();
+    } else if (state.ws && state.ws.readyState === WebSocket.OPEN) {
       state.ws.send(JSON.stringify({ type: 'switch', symbol, tf, params: state.params }));
     } else {
       connectWebSocket();
@@ -902,7 +964,9 @@
         require_engulfing: $('pReqEngulf').checked,
         require_smc_bias: $('pReqSmc').checked,
       };
-      if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+      if (useHttpMode) {
+        fetchSnapshotHttp();
+      } else if (state.ws && state.ws.readyState === WebSocket.OPEN) {
         state.ws.send(JSON.stringify({ type: 'update_params', params: state.params }));
       }
       showToast('⚙️ Parameter Diterapkan', 'Sinyal & indikator dihitung ulang secara real-time.');

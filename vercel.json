@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/", "destination": "/static/index.html" },
+    { "source": "/manifest.json", "destination": "/static/manifest.json" }
+  ]
+}
