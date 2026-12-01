@@ -29,6 +29,11 @@ from pure_engine import (
     run_full_analysis_pure,
 )
 
+try:
+    from ui_assets import ASSETS as EMBEDDED_ASSETS
+except ImportError:
+    EMBEDDED_ASSETS = {}
+
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 
@@ -51,9 +56,15 @@ def _json_response(start_response, payload: dict, status: str = "200 OK"):
     return [body]
 
 
-def _file_response(start_response, filepath: Path):
-    if not filepath.is_file():
+def _file_response(start_response, filepath: Path, asset_key: str | None = None):
+    key = asset_key or filepath.name
+    if filepath.is_file():
+        data = filepath.read_bytes()
+    elif key in EMBEDDED_ASSETS:
+        data = EMBEDDED_ASSETS[key].encode("utf-8")
+    else:
         return _json_response(start_response, {"error": "Not found"}, "404 Not Found")
+
     ctype, _ = mimetypes.guess_type(str(filepath))
     if filepath.suffix == ".js":
         ctype = "application/javascript; charset=utf-8"
@@ -66,7 +77,6 @@ def _file_response(start_response, filepath: Path):
     elif not ctype:
         ctype = "application/octet-stream"
 
-    data = filepath.read_bytes()
     headers = [
         ("Content-Type", ctype),
         ("Content-Length", str(len(data))),
@@ -85,16 +95,18 @@ def app(environ, start_response):
         return arr[0] if arr else default
 
     if path == "/" or path == "/index.html":
-        return _file_response(start_response, STATIC_DIR / "index.html")
+        return _file_response(start_response, STATIC_DIR / "index.html", "index.html")
 
     if path == "/manifest.json":
-        return _file_response(start_response, STATIC_DIR / "manifest.json")
+        return _file_response(start_response, STATIC_DIR / "manifest.json", "manifest.json")
 
     if path.startswith("/static/"):
         rel = path[len("/static/"):].lstrip("/")
+        if rel in EMBEDDED_ASSETS:
+            return _file_response(start_response, STATIC_DIR / rel, rel)
         target = (STATIC_DIR / rel).resolve()
         if str(target).startswith(str(STATIC_DIR.resolve())):
-            return _file_response(start_response, target)
+            return _file_response(start_response, target, rel)
         return _json_response(start_response, {"error": "Forbidden"}, "403 Forbidden")
 
     if path == "/health":
