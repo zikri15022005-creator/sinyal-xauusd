@@ -1,0 +1,10 @@
+{
+  "name": "XAUUSD Pro Signal Terminal",
+  "short_name": "XAUUSD Pro",
+  "description": "Sinyal Trading XAUUSD Real-Time TradingView — Non-Repaint EMA, SNR, SMC, Market Structure & Risk Management",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#060911",
+  "theme_color": "#080c16",
+  "orientation": "any"
+}

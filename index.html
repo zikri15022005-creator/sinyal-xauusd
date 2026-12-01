@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#080c16" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="XAUUSD Pro" />
+  <link rel="manifest" href="/manifest.json" />
+  <title>XAUUSD Pro Terminal — Sinyal Trading Real-Time TradingView</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- TOP TERMINAL HEADER -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <div class="brand-icon">Au</div>
+        <div class="brand-text">
+          <div class="brand-title">XAUUSD <span>PRO</span></div>
+          <div class="brand-sub">NON-REPAINT • SMC • SNR</div>
+        </div>
+      </div>
+
+      <div class="symbol-group">
+        <select id="symbolSelect" class="select-input" title="Pilih Instrumen TradingView">
+          <option value="OANDA:XAUUSD" selected>OANDA:XAUUSD (Gold)</option>
+          <option value="FOREXCOM:XAUUSD">FOREXCOM:XAUUSD (Gold)</option>
+          <option value="OANDA:XAGUSD">OANDA:XAGUSD (Silver)</option>
+          <option value="FX:EURUSD">FX:EURUSD</option>
+          <option value="FX:GBPUSD">FX:GBPUSD</option>
+          <option value="FX:USDJPY">FX:USDJPY</option>
+          <option value="BINANCE:BTCUSDT">BINANCE:BTCUSDT</option>
+          <option value="BINANCE:ETHUSDT">BINANCE:ETHUSDT</option>
+        </select>
+        <input id="customSymbolInput" type="text" class="custom-sym-input" placeholder="Simbol lain (Enter)..." title="Ketik simbol TradingView mis. OANDA:XAUUSD lalu Enter" />
+      </div>
+
+      <div class="tf-pills" id="tfPills">
+        <button class="tf-btn" data-tf="1">1m</button>
+        <button class="tf-btn active" data-tf="5">5m</button>
+        <button class="tf-btn" data-tf="15">15m</button>
+        <button class="tf-btn" data-tf="30">30m</button>
+        <button class="tf-btn" data-tf="60">1H</button>
+        <button class="tf-btn" data-tf="240">4H</button>
+        <button class="tf-btn" data-tf="1D">1D</button>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <div class="live-ticker">
+        <div class="ticker-price-wrap">
+          <span id="livePrice" class="ticker-price">---.--</span>
+          <span id="priceChange" class="ticker-change">--</span>
+        </div>
+        <div class="ticker-meta">
+          <span id="bidAskText">BID -- • ASK --</span>
+          <span class="sep">|</span>
+          <span id="atrTopText">ATR: --</span>
+        </div>
+      </div>
+
+      <div class="status-cluster">
+        <div id="liveBadge" class="live-badge connecting">
+          <span class="pulse-dot"></span>
+          <span id="liveBadgeText">CONNECTING...</span>
+        </div>
+        <div class="clock-latency">
+          <span id="clockWib">--:--:-- WIB</span>
+          <span id="latencyMs" class="latency-tag">-- ms</span>
+        </div>
+        <button id="soundToggle" class="icon-btn active" title="Suara Alert Sinyal (Aktif)">🔔</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <main class="workspace">
+    <!-- LEFT COLUMN: CHART + BOTTOM TABS -->
+    <section class="main-col">
+      <!-- CHART CARD -->
+      <div class="card chart-card">
+        <div class="chart-toolbar">
+          <div class="chart-mode-tabs">
+            <button id="modeProBtn" class="mode-btn active">⚡ Pro Signal Chart (0ms)</button>
+            <button id="modeTvBtn" class="mode-btn">📈 TradingView Official</button>
+          </div>
+
+          <div class="overlay-toggles" id="overlayToggles">
+            <label class="chip active"><input type="checkbox" id="togEma" checked /><span>EMA 9/21/200</span></label>
+            <label class="chip active"><input type="checkbox" id="togSignals" checked /><span>Sinyal & SL/TP</span></label>
+            <label class="chip active"><input type="checkbox" id="togSnr" checked /><span>SNR</span></label>
+            <label class="chip active"><input type="checkbox" id="togSmc" checked /><span>SMC (OB/FVG)</span></label>
+            <label class="chip active"><input type="checkbox" id="togStructure" checked /><span>Structure</span></label>
+            <label class="chip active"><input type="checkbox" id="togPatterns" checked /><span>Engulfing</span></label>
+          </div>
+        </div>
+
+        <div class="chart-legend" id="chartLegend">
+          <span class="leg-item"><b style="color:#f5c542">●</b> EMA Fast: <strong id="legFast">--</strong></span>
+          <span class="leg-item"><b style="color:#fb923c">●</b> EMA Slow: <strong id="legSlow">--</strong></span>
+          <span class="leg-item"><b style="color:#94a3b8">┄</b> EMA Trend: <strong id="legTrend">--</strong></span>
+          <span class="leg-item">RSI(14): <strong id="legRsi">--</strong></span>
+          <span class="leg-item">OHLC: <strong id="legOhlc">--</strong></span>
+        </div>
+
+        <div class="chart-stage">
+          <div id="proChartContainer" class="chart-canvas"></div>
+          <div id="tvEmbedContainer" class="chart-canvas hidden"></div>
+          <div id="chartLoader" class="chart-loader">
+            <div class="spinner"></div>
+            <div>Menghubungkan langsung ke WebSocket TradingView...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BOTTOM WORKSPACE TABS -->
+      <div class="card bottom-card">
+        <div class="tabs-header">
+          <button class="tab-btn active" data-tab="riskTab">🛡️ Manajemen Risiko (Lot Calculator)</button>
+          <button class="tab-btn" data-tab="smcTab">🏛️ SMC, SNR & Market Structure</button>
+          <button class="tab-btn" data-tab="historyTab">📜 Riwayat Sinyal <span id="sigCountBadge" class="mini-badge">0</span></button>
+          <button class="tab-btn" data-tab="settingsTab">⚙️ Parameter SinyalXAUUSD.mq5</button>
+        </div>
+
+        <!-- TAB 1: RISK MANAGEMENT -->
+        <div id="riskTab" class="tab-pane active">
+          <div class="risk-grid">
+            <div class="risk-inputs">
+              <div class="risk-header-row">
+                <h3>Kalkulator Posisi & Manajemen Risiko</h3>
+                <button id="syncSignalRiskBtn" class="btn-outline-gold">↻ Sync dari Sinyal Terakhir</button>
+              </div>
+              <div class="form-grid-3">
+                <div class="field">
+                  <label>Saldo Akun (USD)</label>
+                  <input type="number" id="rmBalance" value="1000" min="10" step="50" />
+                </div>
+                <div class="field">
+                  <label>Risiko per Trade (%)</label>
+                  <input type="number" id="rmRiskPct" value="1.0" min="0.1" max="20" step="0.1" />
+                  <div class="quick-pills">
+                    <button type="button" class="q-pill" data-risk="0.5">0.5%</button>
+                    <button type="button" class="q-pill active" data-risk="1">1%</button>
+                    <button type="button" class="q-pill" data-risk="2">2%</button>
+                    <button type="button" class="q-pill" data-risk="3">3%</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label>Contract Size</label>
+                  <input type="number" id="rmContract" value="100" min="1" step="1" />
+                </div>
+                <div class="field">
+                  <label>Harga Entry</label>
+                  <input type="number" id="rmEntry" step="0.01" placeholder="Auto" />
+                </div>
+                <div class="field">
+                  <label>Stop Loss (SL)</label>
+                  <input type="number" id="rmSl" step="0.01" placeholder="Auto" />
+                </div>
+                <div class="field">
+                  <label>Take Profit (TP)</label>
+                  <input type="number" id="rmTp" step="0.01" placeholder="Auto" />
+                </div>
+              </div>
+            </div>
+
+            <div class="risk-results">
+              <div class="kpi-box highlight-gold">
+                <div class="kpi-label">Rekomendasi Lot Size</div>
+                <div id="rmOutLot" class="kpi-val">0.00</div>
+                <div class="kpi-sub">Standard Lots (MT5)</div>
+              </div>
+              <div class="kpi-box">
+                <div class="kpi-label">Risiko Maksimal</div>
+                <div id="rmOutRiskUsd" class="kpi-val text-red">$0.00</div>
+                <div id="rmOutSlDist" class="kpi-sub">SL: -- pips</div>
+              </div>
+              <div class="kpi-box">
+                <div class="kpi-label">Potensi Profit</div>
+                <div id="rmOutRewardUsd" class="kpi-val text-green">$0.00</div>
+                <div id="rmOutRr" class="kpi-sub">R:R = 1 : 2.0</div>
+              </div>
+              <div class="kpi-box">
+                <div class="kpi-label">Batas Rugi Harian (3%)</div>
+                <div id="rmOutDailyLimit" class="kpi-val text-amber">$30.00</div>
+                <div id="rmOutMaxTrades" class="kpi-sub">Maks 3x SL / hari</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: SMC, SNR & MARKET STRUCTURE -->
+        <div id="smcTab" class="tab-pane">
+          <div class="dealing-range-bar">
+            <div class="dr-head">
+              <span>Zona Premium / Discount (SMC Dealing Range)</span>
+              <strong id="drZoneBadge" class="zone-pill">EQUILIBRIUM</strong>
+            </div>
+            <div class="dr-track">
+              <div class="dr-seg discount">DISCOUNT (Zona BUY)</div>
+              <div class="dr-seg eq">EQ 50%</div>
+              <div class="dr-seg premium">PREMIUM (Zona SELL)</div>
+              <div id="drPointer" class="dr-pointer" style="left:50%"></div>
+            </div>
+            <div class="dr-meta">
+              <span id="drLow">Low: --</span>
+              <span id="drEq">Equilibrium: --</span>
+              <span id="drOte">OTE Buy: --</span>
+              <span id="drHigh">High: --</span>
+            </div>
+          </div>
+
+          <div class="smc-3col">
+            <div class="sub-panel">
+              <h4>📦 Active Order Blocks (OB)</h4>
+              <div id="obList" class="data-list">Menunggu data...</div>
+            </div>
+            <div class="sub-panel">
+              <h4>⚡ Fair Value Gaps (FVG)</h4>
+              <div id="fvgList" class="data-list">Menunggu data...</div>
+            </div>
+            <div class="sub-panel">
+              <h4>📏 Support & Resistance + Liquidity</h4>
+              <div id="snrList" class="data-list">Menunggu data...</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: SIGNAL HISTORY -->
+        <div id="historyTab" class="tab-pane">
+          <div class="stats-strip">
+            <div class="stat-pill">Total Sinyal: <strong id="stTotal">0</strong></div>
+            <div class="stat-pill">Win Rate: <strong id="stWinRate" class="text-green">0%</strong></div>
+            <div class="stat-pill">Profit Factor: <strong id="stPf" class="text-gold">0.00</strong></div>
+            <div class="stat-pill">Win / Loss: <strong id="stWl">0 / 0</strong></div>
+          </div>
+          <div class="table-wrap">
+            <table class="sig-table">
+              <thead>
+                <tr>
+                  <th>Waktu (WIB)</th>
+                  <th>Arah</th>
+                  <th>Entry</th>
+                  <th>Stop Loss</th>
+                  <th>Take Profit</th>
+                  <th>Confluence</th>
+                  <th>Pola Candle</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="signalHistoryBody">
+                <tr><td colspan="8" class="empty-row">Memuat riwayat sinyal non-repaint...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TAB 4: MQ5 PARAMETERS -->
+        <div id="settingsTab" class="tab-pane">
+          <div class="settings-grid">
+            <div class="field"><label>InpFast (EMA Cepat)</label><input type="number" id="pFast" value="9" min="2" max="100" /></div>
+            <div class="field"><label>InpSlow (EMA Lambat)</label><input type="number" id="pSlow" value="21" min="5" max="200" /></div>
+            <div class="field"><label>InpTrend (EMA Tren)</label><input type="number" id="pTrend" value="200" min="20" max="500" /></div>
+            <div class="field"><label>InpRSI (Periode RSI)</label><input type="number" id="pRsi" value="14" min="2" max="50" /></div>
+            <div class="field"><label>InpATR (Periode ATR)</label><input type="number" id="pAtr" value="14" min="2" max="50" /></div>
+            <div class="field"><label>InpSLmult (ATR × SL)</label><input type="number" id="pSlMult" value="1.5" min="0.5" max="5" step="0.1" /></div>
+            <div class="field"><label>InpRR (Rasio TP : SL)</label><input type="number" id="pRr" value="2.0" min="0.5" max="10" step="0.1" /></div>
+          </div>
+          <div class="settings-checks">
+            <label class="chk-box"><input type="checkbox" id="pUseTrend" checked /> InpUseTrend (Filter EMA Tren 200)</label>
+            <label class="chk-box"><input type="checkbox" id="pUseRsi" checked /> InpUseRSI (Filter RSI BUY &gt; 50 / SELL &lt; 50)</label>
+            <label class="chk-box"><input type="checkbox" id="pReqEngulf" /> Wajib Konfirmasi Candlestick (Engulfing / Pinbar)</label>
+            <label class="chk-box"><input type="checkbox" id="pReqSmc" /> Wajib Searah Market Structure (BOS / CHoCH)</label>
+          </div>
+          <div class="settings-actions">
+            <button id="applyParamsBtn" class="btn-primary-gold">Terapkan & Hitung Ulang Real-Time</button>
+            <button id="resetParamsBtn" class="btn-ghost">Reset Default SinyalXAUUSD.mq5</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT SIDEBAR: LIVE SIGNAL & CONFLUENCE -->
+    <aside class="side-col">
+      <!-- ACTIVE SIGNAL HERO -->
+      <div id="signalHeroCard" class="card signal-hero neutral">
+        <div class="hero-top">
+          <div>
+            <div class="hero-kicker">SINYAL NON-REPAINT TERAKHIR</div>
+            <div id="heroDirection" class="hero-dir">MENUNGGU</div>
+          </div>
+          <div class="confluence-ring">
+            <div id="heroConfluence" class="conf-val">--%</div>
+            <div class="conf-lbl">CONFLUENCE</div>
+          </div>
+        </div>
+
+        <div id="heroTime" class="hero-time">Menunggu candle close...</div>
+
+        <div class="levels-box">
+          <div class="lvl-row">
+            <span>Entry Price</span>
+            <strong id="sigEntry" class="mono">--</strong>
+          </div>
+          <div class="lvl-row sl-row">
+            <span>Stop Loss (<small id="sigSlPips">--</small>)</span>
+            <strong id="sigSl" class="mono text-red">--</strong>
+          </div>
+          <div class="lvl-row tp-row">
+            <span>TP 1 (1:1)</span>
+            <strong id="sigTp1" class="mono text-green">--</strong>
+          </div>
+          <div class="lvl-row tp-main-row">
+            <span>TP Utama (<small id="sigTpPips">--</small>)</span>
+            <strong id="sigTp" class="mono text-green">--</strong>
+          </div>
+          <div class="lvl-row tp-row">
+            <span>TP 3 (Extended)</span>
+            <strong id="sigTp3" class="mono text-green">--</strong>
+          </div>
+        </div>
+
+        <div id="heroReasons" class="reason-tags"></div>
+      </div>
+
+      <!-- 6-PILLAR CONFLUENCE CHECKLIST -->
+      <div class="card side-card">
+        <div class="card-title-row">
+          <h3>🎯 Radar Konfluensi 6 Pilar</h3>
+          <span id="biasPill" class="bias-pill">RANGING</span>
+        </div>
+
+        <div class="power-bar-wrap">
+          <div class="power-labels">
+            <span class="text-green">BULL <b id="bullPct">50%</b></span>
+            <span class="text-red">BEAR <b id="bearPct">50%</b></span>
+          </div>
+          <div class="power-track">
+            <div id="bullBar" class="power-bull" style="width:50%"></div>
+          </div>
+        </div>
+
+        <div class="checklist" id="confluenceChecklist">
+          <div class="chk-row" id="chkEmaCross"><span class="dot"></span><div><strong>EMA 9/21 Cross</strong><small>--</small></div></div>
+          <div class="chk-row" id="chkEmaTrend"><span class="dot"></span><div><strong>EMA 200 Trend</strong><small>--</small></div></div>
+          <div class="chk-row" id="chkRsi"><span class="dot"></span><div><strong>RSI (14) Momentum</strong><small>--</small></div></div>
+          <div class="chk-row" id="chkStructure"><span class="dot"></span><div><strong>Market Structure</strong><small>--</small></div></div>
+          <div class="chk-row" id="chkSmc"><span class="dot"></span><div><strong>Smart Money (SMC)</strong><small>--</small></div></div>
+          <div class="chk-row" id="chkCandle"><span class="dot"></span><div><strong>Konfirmasi Candle</strong><small>--</small></div></div>
+        </div>
+      </div>
+
+      <!-- TRADINGVIEW OFFICIAL RATING -->
+      <div class="card side-card">
+        <div class="card-title-row">
+          <h3>📊 Rating Resmi TradingView</h3>
+          <span id="tvRatingOverall" class="tv-badge">NEUTRAL</span>
+        </div>
+        <div class="tv-mini-grid">
+          <div class="tv-mini-item"><span>Moving Avg</span><strong id="tvRatingMa">--</strong></div>
+          <div class="tv-mini-item"><span>Oscillators</span><strong id="tvRatingOsc">--</strong></div>
+          <div class="tv-mini-item"><span>ADX (14)</span><strong id="tvRatingAdx">--</strong></div>
+          <div class="tv-mini-item"><span>Pivot Classic</span><strong id="tvRatingPivot">--</strong></div>
+        </div>
+        <div class="disclaimer-note">
+          ⚠️ Untuk edukasi & alat bantu analisis, bukan nasihat investasi. Selalu gunakan Stop Loss & uji di akun demo.
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- TOAST NOTIFICATIONS -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
