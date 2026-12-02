@@ -353,6 +353,47 @@ def _atr(highs: List[float], lows: List[float], closes: List[float], period: int
     return out
 
 
+def _adx(highs: List[float], lows: List[float], closes: List[float], period: int = 14) -> List[float]:
+    n = len(closes)
+    if n < 3:
+        return [20.0] * n
+    alpha = 1.0 / max(1, period)
+    tr_s = highs[0] - lows[0]
+    pdm_s = 0.0
+    mdm_s = 0.0
+    adx_val = 20.0
+    out = [20.0] * n
+    for i in range(1, n):
+        up_m = highs[i] - highs[i - 1]
+        dn_m = lows[i - 1] - lows[i]
+        pdm = up_m if (up_m > dn_m and up_m > 0) else 0.0
+        mdm = dn_m if (dn_m > up_m and dn_m > 0) else 0.0
+        tr = max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1]))
+        tr_s = alpha * tr + (1.0 - alpha) * tr_s
+        pdm_s = alpha * pdm + (1.0 - alpha) * pdm_s
+        mdm_s = alpha * mdm + (1.0 - alpha) * mdm_s
+        pdi = (100.0 * pdm_s / tr_s) if tr_s > 0 else 0.0
+        mdi = (100.0 * mdm_s / tr_s) if tr_s > 0 else 0.0
+        dx = (100.0 * abs(pdi - mdi) / (pdi + mdi)) if (pdi + mdi) > 0 else 0.0
+        adx_val = alpha * dx + (1.0 - alpha) * adx_val
+        out[i] = adx_val
+    return out
+
+
+def _get_market_session() -> Dict[str, str]:
+    now_wib = datetime.now(WIB_TZ)
+    h = now_wib.hour
+    if 19 <= h < 21:
+        return {"name": "LONDON/NY OVERLAP", "short": "⚡ LDN-NY PEAK", "tone": "hot", "note": "Likuiditas puncak, tren paling kencang"}
+    if 21 <= h < 23:
+        return {"name": "NEW YORK KILLZONE", "short": "🔥 NY KILLZONE", "tone": "hot", "note": "Volatilitas tinggi, ideal untuk XAUUSD"}
+    if 14 <= h < 19:
+        return {"name": "LONDON SESSION", "short": "🔥 LONDON", "tone": "good", "note": "Sesi aktif Eropa, tren bersih"}
+    if 6 <= h < 14:
+        return {"name": "ASIA SESSION", "short": "🟡 ASIA", "tone": "warn", "note": "Rawan sideways, pilih confluence tinggi"}
+    return {"name": "OFF-PEAK / ROLLOVER", "short": "⚪ OFF-PEAK", "tone": "mute", "note": "Volume tipis / spread cenderung lebar"}
+
+
 # ============================================================================
 # 3. Full Quantitative Analysis (Pure Python)
 # ============================================================================
@@ -394,9 +435,10 @@ def run_full_analysis_pure(
     trend_arr = _ema(closes, int(cfg["trend_ema"]))
     rsi_arr = _rsi(closes, int(cfg["rsi_period"]))
     atr_arr = _atr(highs, lows, closes, int(cfg["atr_period"]))
+    adx_arr = _adx(highs, lows, closes, 14)
     last_atr = atr_arr[-1] if atr_arr[-1] > 0 else 1.0
 
-    # 1. Candlestick Patterns (Closed candles only)
+    # 1. Candlestick Patterns (Closed candles only, with XAUUSD micro-gap tolerance)
     patterns: List[Dict[str, Any]] = []
     for i in range(1, n - 1):
         o0, c0 = opens[i - 1], closes[i - 1]
@@ -405,24 +447,25 @@ def run_full_analysis_pure(
         body1 = abs(c1 - o1)
         range1 = max(h1 - l1, 1e-9)
         cur_atr = atr_arr[i] or range1
+        gap_tol = cur_atr * 0.08
 
-        if c0 < o0 and c1 > o1 and o1 <= c0 and c1 >= o0 and body1 > body0 * 1.05 and body1 >= cur_atr * 0.25:
+        if c0 < o0 and c1 > o1 and o1 <= c0 + gap_tol and c1 >= o0 - gap_tol and body1 >= body0 * 0.98 and body1 >= cur_atr * 0.22:
             patterns.append({"index": i, "time": times[i], "type": "BULLISH_ENGULFING", "label": "Bull Engulf", "direction": "BULLISH", "price": l1})
             continue
-        if c0 > o0 and c1 < o1 and o1 >= c0 and c1 <= o0 and body1 > body0 * 1.05 and body1 >= cur_atr * 0.25:
+        if c0 > o0 and c1 < o1 and o1 >= c0 - gap_tol and c1 <= o0 + gap_tol and body1 >= body0 * 0.98 and body1 >= cur_atr * 0.22:
             patterns.append({"index": i, "time": times[i], "type": "BEARISH_ENGULFING", "label": "Bear Engulf", "direction": "BEARISH", "price": h1})
             continue
 
         lower_wick = min(o1, c1) - l1
         upper_wick = h1 - max(o1, c1)
-        if range1 >= cur_atr * 0.45 and lower_wick >= body1 * 2.0 and lower_wick >= range1 * 0.58 and upper_wick <= range1 * 0.25:
+        if range1 >= cur_atr * 0.42 and lower_wick >= body1 * 1.8 and lower_wick >= range1 * 0.55 and upper_wick <= range1 * 0.28:
             patterns.append({"index": i, "time": times[i], "type": "BULLISH_PINBAR", "label": "Bull Pinbar", "direction": "BULLISH", "price": l1})
-        elif range1 >= cur_atr * 0.45 and upper_wick >= body1 * 2.0 and upper_wick >= range1 * 0.58 and lower_wick <= range1 * 0.25:
+        elif range1 >= cur_atr * 0.42 and upper_wick >= body1 * 1.8 and upper_wick >= range1 * 0.55 and lower_wick <= range1 * 0.28:
             patterns.append({"index": i, "time": times[i], "type": "BEARISH_PINBAR", "label": "Bear Pinbar", "direction": "BEARISH", "price": h1})
     pattern_by_idx = {p["index"]: p for p in patterns}
 
-    # 2. Market Structure (Swings + BOS/CHoCH)
-    left, right = 3, 3
+    # 2. Market Structure (Swings + BOS/CHoCH — responsive left=2, right=2)
+    left, right = 2, 2
     swings: List[Dict[str, Any]] = []
     for i in range(left, max(left, n - 1 - right)):
         wh = highs[i - left : i + right + 1]
@@ -613,23 +656,31 @@ def run_full_analysis_pure(
         setup_name = ""
 
         # Setup A: Original SinyalXAUUSD.mq5 EMA Cross
-        if cu and above_trend and rsi_buy_ok:
+        cur_adx = adx_arr[i]
+        not_overbought = rsi_arr[i] <= 73.0
+        not_oversold = rsi_arr[i] >= 27.0
+        trend_strong = cur_adx >= 18.0
+        dist_to_ema200 = abs(closes[i] - trend_arr[i])
+
+        if cu and above_trend and rsi_buy_ok and (not pro_mode or (not_overbought and trend_strong)):
             buy_ok = True
             setup_name = "EMA Cross"
-        elif cd and below_trend and rsi_sell_ok:
+        elif cd and below_trend and rsi_sell_ok and (not pro_mode or (not_oversold and trend_strong)):
             sell_ok = True
             setup_name = "EMA Cross"
-        elif pro_mode and (i - last_sig_bar) >= 6:
+        elif pro_mode and (i - last_sig_bar) >= 4:
             # Setup B: Trend Break (EMA 9/21 already aligned, price breaks EMA 200)
-            if trend_ready and closes[i - 1] <= trend_arr[i - 1] and closes[i] > trend_arr[i] and fast_arr[i] > slow_arr[i] and rsi_arr[i] > 52.0:
+            if trend_ready and closes[i - 1] <= trend_arr[i - 1] and closes[i] > trend_arr[i] and fast_arr[i] > slow_arr[i] and rsi_arr[i] > 52.0 and not_overbought:
                 buy_ok = True
                 setup_name = "Trend Break"
-            elif trend_ready and closes[i - 1] >= trend_arr[i - 1] and closes[i] < trend_arr[i] and fast_arr[i] < slow_arr[i] and rsi_arr[i] < 48.0:
+            elif trend_ready and closes[i - 1] >= trend_arr[i - 1] and closes[i] < trend_arr[i] and fast_arr[i] < slow_arr[i] and rsi_arr[i] < 48.0 and not_oversold:
                 sell_ok = True
                 setup_name = "Trend Break"
-            # Setup C: Trend Pullback to EMA 9/21 Value Zone
+            # Setup C: Trend Pullback to EMA 9/21 Value Zone (Anti-Sideways + Anti-Pucuk)
             elif (
-                above_trend
+                trend_strong
+                and not_overbought
+                and above_trend
                 and fast_arr[i] > slow_arr[i]
                 and rsi_arr[i] > 50.0
                 and closes[i] > opens[i]
@@ -640,7 +691,9 @@ def run_full_analysis_pure(
                 buy_ok = True
                 setup_name = "Trend Pullback"
             elif (
-                below_trend
+                trend_strong
+                and not_oversold
+                and below_trend
                 and fast_arr[i] < slow_arr[i]
                 and rsi_arr[i] < 50.0
                 and closes[i] < opens[i]
@@ -651,12 +704,39 @@ def run_full_analysis_pure(
                 sell_ok = True
                 setup_name = "Trend Pullback"
             # Setup D: SMC BOS / CHoCH Momentum Breakout
-            elif ev_now and ev_now["direction"] == "BULLISH" and above_trend and rsi_arr[i] > 52.0 and closes[i] > fast_arr[i]:
+            elif ev_now and ev_now["direction"] == "BULLISH" and above_trend and rsi_arr[i] > 52.0 and not_overbought and closes[i] > fast_arr[i] and trend_strong:
                 buy_ok = True
                 setup_name = f"SMC {ev_now['type']}"
-            elif ev_now and ev_now["direction"] == "BEARISH" and below_trend and rsi_arr[i] < 48.0 and closes[i] < fast_arr[i]:
+            elif ev_now and ev_now["direction"] == "BEARISH" and below_trend and rsi_arr[i] < 48.0 and not_oversold and closes[i] < fast_arr[i] and trend_strong:
                 sell_ok = True
                 setup_name = f"SMC {ev_now['type']}"
+            # Setup E: Reversal SELL / BUY (Anti-Telat Pucuk / Pump & Dump)
+            elif (
+                trend_ready
+                and cur_adx >= 20.0
+                and dist_to_ema200 >= cur_atr * 1.8
+                and closes[i] > trend_arr[i]
+                and fast_arr[i] < slow_arr[i]
+                and rsi_arr[i] < 46.0
+                and not_oversold
+                and closes[i] < opens[i]
+                and (cd or hs or (ev_now and ev_now["direction"] == "BEARISH"))
+            ):
+                sell_ok = True
+                setup_name = "Reversal SELL"
+            elif (
+                trend_ready
+                and cur_adx >= 20.0
+                and dist_to_ema200 >= cur_atr * 1.8
+                and closes[i] < trend_arr[i]
+                and fast_arr[i] > slow_arr[i]
+                and rsi_arr[i] > 54.0
+                and not_overbought
+                and closes[i] > opens[i]
+                and (cu or hb or (ev_now and ev_now["direction"] == "BULLISH"))
+            ):
+                buy_ok = True
+                setup_name = "Reversal BUY"
 
         if cfg["require_engulfing"]:
             buy_ok = buy_ok and hb
@@ -748,12 +828,43 @@ def run_full_analysis_pure(
     ch = closes[-1] - closes[0]
     chp = (ch / closes[0] * 100.0) if closes[0] else 0.0
 
+    # Live Forming Candle Preview (Non-Repaint Warning Radar for bar n - 1)
+    live_preview = None
+    li = n - 1
+    o_prev, c_prev = opens[li - 1], closes[li - 1]
+    o_cur, h_cur, l_cur, c_cur = opens[li], highs[li], lows[li], closes[li]
+    b_prev, b_cur = abs(c_prev - o_prev), abs(c_cur - o_cur)
+    r_cur = max(h_cur - l_cur, 1e-9)
+    gt = last_atr * 0.08
+    live_pat = None
+    if c_prev < o_prev and c_cur > o_cur and o_cur <= c_prev + gt and c_cur >= o_prev - gt and b_cur >= b_prev * 0.95:
+        live_pat = ("BULLISH", "Bull Engulf")
+    elif c_prev > o_prev and c_cur < o_cur and o_cur >= c_prev - gt and c_cur <= o_prev + gt and b_cur >= b_prev * 0.95:
+        live_pat = ("BEARISH", "Bear Engulf")
+    elif (min(o_cur, c_cur) - l_cur) >= max(b_cur * 1.8, r_cur * 0.55) and r_cur >= last_atr * 0.4:
+        live_pat = ("BULLISH", "Bull Pinbar")
+    elif (h_cur - max(o_cur, c_cur)) >= max(b_cur * 1.8, r_cur * 0.55) and r_cur >= last_atr * 0.4:
+        live_pat = ("BEARISH", "Bear Pinbar")
+
+    live_cu = fast_arr[li - 1] <= slow_arr[li - 1] and fast_arr[li] > slow_arr[li]
+    live_cd = fast_arr[li - 1] >= slow_arr[li - 1] and fast_arr[li] < slow_arr[li]
+    if live_cu and rsi_arr[li] > 50:
+        live_preview = {"direction": "BUY", "label": "Calon BUY (EMA Cross)", "detail": "Menunggu candle close untuk konfirmasi"}
+    elif live_cd and rsi_arr[li] < 50:
+        live_preview = {"direction": "SELL", "label": "Calon SELL (EMA Cross)", "detail": "Menunggu candle close untuk konfirmasi"}
+    elif live_pat:
+        p_dir, p_lbl = live_pat
+        sig_dir = "BUY" if p_dir == "BULLISH" else "SELL"
+        live_preview = {"direction": sig_dir, "label": f"Calon {sig_dir} ({p_lbl})", "detail": "Pola sedang terbentuk — tunggu close candle"}
+
     return {
         "status": "OK", "type": "snapshot", "tv_connected": True,
         "symbol": symbol, "timeframe": timeframe, "digits": digits, "pip_size": pip,
         "server_time_wib": datetime.now(WIB_TZ).strftime("%H:%M:%S WIB"),
+        "session": _get_market_session(),
+        "live_preview": live_preview,
         "price": {"last": round(closes[-1], digits), "prev_close": round(closes[-2], digits), "open": round(opens[-1], digits), "high": round(highs[-1], digits), "low": round(lows[-1], digits), "change": round(ch, digits), "change_pct": round(chp, 2)},
-        "indicators": {"ema_fast": round(fast_arr[-1], digits), "ema_slow": round(slow_arr[-1], digits), "ema_trend": round(trend_arr[-1], digits), "rsi": round(rsi_arr[-1], 2), "atr": round(atr_arr[-1], digits)},
+        "indicators": {"ema_fast": round(fast_arr[-1], digits), "ema_slow": round(slow_arr[-1], digits), "ema_trend": round(trend_arr[-1], digits), "rsi": round(rsi_arr[-1], 2), "atr": round(atr_arr[-1], digits), "adx": round(adx_arr[-1], 1)},
         "params": cfg, "candles": chart_candles,
         "ema_lines": {
             "fast": [{"time": times[i], "value": round(fast_arr[i], digits)} for i in range(off, n)],

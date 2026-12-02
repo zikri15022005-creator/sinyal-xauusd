@@ -61,7 +61,8 @@ def _file_response(start_response, filepath: Path, asset_key: str | None = None)
     if filepath.is_file():
         data = filepath.read_bytes()
     elif key in EMBEDDED_ASSETS:
-        data = EMBEDDED_ASSETS[key].encode("utf-8")
+        val = EMBEDDED_ASSETS[key]
+        data = val if isinstance(val, bytes) else val.encode("utf-8")
     else:
         return _json_response(start_response, {"error": "Not found"}, "404 Not Found")
 
@@ -74,6 +75,10 @@ def _file_response(start_response, filepath: Path, asset_key: str | None = None)
         ctype = "text/html; charset=utf-8"
     elif filepath.suffix == ".json":
         ctype = "application/json; charset=utf-8"
+    elif filepath.suffix == ".svg":
+        ctype = "image/svg+xml"
+    elif filepath.suffix == ".png":
+        ctype = "image/png"
     elif not ctype:
         ctype = "application/octet-stream"
 
@@ -99,6 +104,12 @@ def app(environ, start_response):
 
     if path == "/manifest.json":
         return _file_response(start_response, STATIC_DIR / "manifest.json", "manifest.json")
+
+    if path == "/icon.svg":
+        return _file_response(start_response, STATIC_DIR / "icon.svg", "icon.svg")
+
+    if path == "/apple-touch-icon.png":
+        return _file_response(start_response, STATIC_DIR / "apple-touch-icon.png", "apple-touch-icon.png")
 
     if path.startswith("/static/"):
         rel = path[len("/static/"):].lstrip("/")
