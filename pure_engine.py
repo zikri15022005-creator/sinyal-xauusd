@@ -703,11 +703,27 @@ def run_full_analysis_pure(
             ):
                 sell_ok = True
                 setup_name = "Trend Pullback"
-            # Setup D: SMC BOS / CHoCH Momentum Breakout (100% Trend-Aligned)
-            elif ev_now and ev_now["direction"] == "BULLISH" and above_trend and rsi_arr[i] > 52.0 and not_overbought and closes[i] > fast_arr[i] and trend_strong:
+            # Setup D: SMC BOS / CHoCH Momentum Breakout (100% Trend-Aligned + Strict Anti-Pucuk on Intraday)
+            elif (
+                ev_now
+                and ev_now["direction"] == "BULLISH"
+                and above_trend
+                and rsi_arr[i] > 52.0
+                and (rsi_arr[i] <= 65.0 if str(timeframe) in ("1", "5", "15", "30") else not_overbought)
+                and closes[i] > fast_arr[i]
+                and trend_strong
+            ):
                 buy_ok = True
                 setup_name = f"SMC {ev_now['type']}"
-            elif ev_now and ev_now["direction"] == "BEARISH" and below_trend and rsi_arr[i] < 48.0 and not_oversold and closes[i] < fast_arr[i] and trend_strong:
+            elif (
+                ev_now
+                and ev_now["direction"] == "BEARISH"
+                and below_trend
+                and rsi_arr[i] < 48.0
+                and (rsi_arr[i] >= 35.0 if str(timeframe) in ("1", "5", "15", "30") else not_oversold)
+                and closes[i] < fast_arr[i]
+                and trend_strong
+            ):
                 sell_ok = True
                 setup_name = f"SMC {ev_now['type']}"
 
