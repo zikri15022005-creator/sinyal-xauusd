@@ -703,40 +703,13 @@ def run_full_analysis_pure(
             ):
                 sell_ok = True
                 setup_name = "Trend Pullback"
-            # Setup D: SMC BOS / CHoCH Momentum Breakout
+            # Setup D: SMC BOS / CHoCH Momentum Breakout (100% Trend-Aligned)
             elif ev_now and ev_now["direction"] == "BULLISH" and above_trend and rsi_arr[i] > 52.0 and not_overbought and closes[i] > fast_arr[i] and trend_strong:
                 buy_ok = True
                 setup_name = f"SMC {ev_now['type']}"
             elif ev_now and ev_now["direction"] == "BEARISH" and below_trend and rsi_arr[i] < 48.0 and not_oversold and closes[i] < fast_arr[i] and trend_strong:
                 sell_ok = True
                 setup_name = f"SMC {ev_now['type']}"
-            # Setup E: Reversal SELL / BUY (Anti-Telat Pucuk / Pump & Dump)
-            elif (
-                trend_ready
-                and cur_adx >= 20.0
-                and dist_to_ema200 >= cur_atr * 1.8
-                and closes[i] > trend_arr[i]
-                and fast_arr[i] < slow_arr[i]
-                and rsi_arr[i] < 46.0
-                and not_oversold
-                and closes[i] < opens[i]
-                and (cd or hs or (ev_now and ev_now["direction"] == "BEARISH"))
-            ):
-                sell_ok = True
-                setup_name = "Reversal SELL"
-            elif (
-                trend_ready
-                and cur_adx >= 20.0
-                and dist_to_ema200 >= cur_atr * 1.8
-                and closes[i] < trend_arr[i]
-                and fast_arr[i] > slow_arr[i]
-                and rsi_arr[i] > 54.0
-                and not_overbought
-                and closes[i] > opens[i]
-                and (cu or hb or (ev_now and ev_now["direction"] == "BULLISH"))
-            ):
-                buy_ok = True
-                setup_name = "Reversal BUY"
 
         if cfg["require_engulfing"]:
             buy_ok = buy_ok and hb
@@ -846,16 +819,20 @@ def run_full_analysis_pure(
     elif (h_cur - max(o_cur, c_cur)) >= max(b_cur * 1.8, r_cur * 0.55) and r_cur >= last_atr * 0.4:
         live_pat = ("BEARISH", "Bear Pinbar")
 
+    live_above_trend = (not cfg["use_trend"]) or (closes[li] > trend_arr[li])
+    live_below_trend = (not cfg["use_trend"]) or (closes[li] < trend_arr[li])
     live_cu = fast_arr[li - 1] <= slow_arr[li - 1] and fast_arr[li] > slow_arr[li]
     live_cd = fast_arr[li - 1] >= slow_arr[li - 1] and fast_arr[li] < slow_arr[li]
-    if live_cu and rsi_arr[li] > 50:
-        live_preview = {"direction": "BUY", "label": "Calon BUY (EMA Cross)", "detail": "Menunggu candle close untuk konfirmasi"}
-    elif live_cd and rsi_arr[li] < 50:
-        live_preview = {"direction": "SELL", "label": "Calon SELL (EMA Cross)", "detail": "Menunggu candle close untuk konfirmasi"}
+    if live_cu and live_above_trend and rsi_arr[li] > 50:
+        live_preview = {"direction": "BUY", "label": "Calon BUY (EMA Cross)", "detail": "Searah EMA 200 — tunggu candle close"}
+    elif live_cd and live_below_trend and rsi_arr[li] < 50:
+        live_preview = {"direction": "SELL", "label": "Calon SELL (EMA Cross)", "detail": "Searah EMA 200 — tunggu candle close"}
     elif live_pat:
         p_dir, p_lbl = live_pat
-        sig_dir = "BUY" if p_dir == "BULLISH" else "SELL"
-        live_preview = {"direction": sig_dir, "label": f"Calon {sig_dir} ({p_lbl})", "detail": "Pola sedang terbentuk — tunggu close candle"}
+        if p_dir == "BULLISH" and live_above_trend and rsi_arr[li] > 48:
+            live_preview = {"direction": "BUY", "label": f"Calon BUY ({p_lbl})", "detail": "Searah tren EMA 200 — tunggu close candle"}
+        elif p_dir == "BEARISH" and live_below_trend and rsi_arr[li] < 52:
+            live_preview = {"direction": "SELL", "label": f"Calon SELL ({p_lbl})", "detail": "Searah tren EMA 200 — tunggu close candle"}
 
     return {
         "status": "OK", "type": "snapshot", "tv_connected": True,
