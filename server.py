@@ -132,6 +132,7 @@ def app(environ, start_response):
             "use_rsi": _parse_bool(get1("use_rsi"), True),
             "require_engulfing": _parse_bool(get1("require_engulfing"), False),
             "require_smc_bias": _parse_bool(get1("require_smc_bias"), False),
+            "signal_mode": get1("signal_mode", "pro"),
         }
         try:
             candles, quote = fetch_tv_candles_sync(symbol=symbol, timeframe=tf, num_bars=320)

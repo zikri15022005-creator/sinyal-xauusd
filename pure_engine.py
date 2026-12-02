@@ -368,6 +368,7 @@ def run_full_analysis_pure(
         "sl_mult": 1.5, "rr_ratio": 2.0,
         "use_trend": True, "use_rsi": True,
         "require_engulfing": False, "require_smc_bias": False,
+        "signal_mode": "pro",
     }
     if params:
         for k, v in params.items():
@@ -455,6 +456,7 @@ def run_full_analysis_pure(
     sh_broken = sl_broken = False
     swing_by_idx = {s["index"]: s for s in cleaned}
     event_bias_map: Dict[int, str] = {}
+    event_by_idx: Dict[int, Dict[str, Any]] = {}
 
     for i in range(0, max(0, n - 1)):
         ci = i - right
@@ -469,12 +471,16 @@ def run_full_analysis_pure(
             sh_broken = True
             ev_t = "CHoCH" if bias == "BEARISH" else "BOS"
             bias = "BULLISH"
-            events.append({"index": i, "time": times[i], "type": ev_t, "direction": "BULLISH", "level": round(active_sh["price"], digits), "label": f"Bull {ev_t}"})
+            ev = {"index": i, "time": times[i], "type": ev_t, "direction": "BULLISH", "level": round(active_sh["price"], digits), "label": f"Bull {ev_t}"}
+            events.append(ev)
+            event_by_idx[i] = ev
         elif active_sl and not sl_broken and c < active_sl["price"]:
             sl_broken = True
             ev_t = "CHoCH" if bias == "BULLISH" else "BOS"
             bias = "BEARISH"
-            events.append({"index": i, "time": times[i], "type": ev_t, "direction": "BEARISH", "level": round(active_sl["price"], digits), "label": f"Bear {ev_t}"})
+            ev = {"index": i, "time": times[i], "type": ev_t, "direction": "BEARISH", "level": round(active_sl["price"], digits), "label": f"Bear {ev_t}"}
+            events.append(ev)
+            event_by_idx[i] = ev
         event_bias_map[i] = bias
 
     structure = {"bias": bias, "swings": cleaned[-24:], "events": events[-14:], "last_event": events[-1] if events else None}
@@ -577,36 +583,91 @@ def run_full_analysis_pure(
     }
     smc = {"order_blocks": obs[-6:], "fvgs": fvgs[-6:], "liquidity_levels": liq[-6:], "dealing_range": dr}
 
-    # 5. Core SinyalXAUUSD.mq5 Signal Loop (Non-Repaint: stops at n - 2)
+    # 5. Multi-Setup Non-Repaint Signal Loop (STRICT NON-REPAINT: stops at n - 2)
     start_bar = min(max(int(cfg["slow_ema"]) + 2, 25), max(1, n - 2))
     signals: List[Dict[str, Any]] = []
     sl_mult = float(cfg["sl_mult"])
     rr_ratio = float(cfg["rr_ratio"])
+    pro_mode = str(cfg.get("signal_mode", "pro")).lower() != "mq5_only"
+    last_sig_bar = -999
 
     for i in range(start_bar, n - 1):
-        cu = fast_arr[i - 1] <= slow_arr[i - 1] and fast_arr[i] > slow_arr[i]
-        cd = fast_arr[i - 1] >= slow_arr[i - 1] and fast_arr[i] < slow_arr[i]
-        buy_ok, sell_ok = cu, cd
-        if cfg["use_trend"] and i >= min(int(cfg["trend_ema"]), n // 2):
-            buy_ok = buy_ok and closes[i] > trend_arr[i]
-            sell_ok = sell_ok and closes[i] < trend_arr[i]
-        if cfg["use_rsi"]:
-            buy_ok = buy_ok and rsi_arr[i] > 50.0
-            sell_ok = sell_ok and rsi_arr[i] < 50.0
+        cur_atr = atr_arr[i] or last_atr
         pat = pattern_by_idx.get(i) or pattern_by_idx.get(i - 1)
         hb = pat is not None and pat["direction"] == "BULLISH"
         hs = pat is not None and pat["direction"] == "BEARISH"
+        bb = event_bias_map.get(i, "RANGING")
+        ev_now = event_by_idx.get(i)
+
+        trend_ready = i >= min(int(cfg["trend_ema"]), n // 2)
+        above_trend = (not cfg["use_trend"]) or (not trend_ready) or (closes[i] > trend_arr[i])
+        below_trend = (not cfg["use_trend"]) or (not trend_ready) or (closes[i] < trend_arr[i])
+        rsi_buy_ok = (not cfg["use_rsi"]) or (rsi_arr[i] > 50.0)
+        rsi_sell_ok = (not cfg["use_rsi"]) or (rsi_arr[i] < 50.0)
+
+        cu = fast_arr[i - 1] <= slow_arr[i - 1] and fast_arr[i] > slow_arr[i]
+        cd = fast_arr[i - 1] >= slow_arr[i - 1] and fast_arr[i] < slow_arr[i]
+
+        buy_ok = False
+        sell_ok = False
+        setup_name = ""
+
+        # Setup A: Original SinyalXAUUSD.mq5 EMA Cross
+        if cu and above_trend and rsi_buy_ok:
+            buy_ok = True
+            setup_name = "EMA Cross"
+        elif cd and below_trend and rsi_sell_ok:
+            sell_ok = True
+            setup_name = "EMA Cross"
+        elif pro_mode and (i - last_sig_bar) >= 6:
+            # Setup B: Trend Break (EMA 9/21 already aligned, price breaks EMA 200)
+            if trend_ready and closes[i - 1] <= trend_arr[i - 1] and closes[i] > trend_arr[i] and fast_arr[i] > slow_arr[i] and rsi_arr[i] > 52.0:
+                buy_ok = True
+                setup_name = "Trend Break"
+            elif trend_ready and closes[i - 1] >= trend_arr[i - 1] and closes[i] < trend_arr[i] and fast_arr[i] < slow_arr[i] and rsi_arr[i] < 48.0:
+                sell_ok = True
+                setup_name = "Trend Break"
+            # Setup C: Trend Pullback to EMA 9/21 Value Zone
+            elif (
+                above_trend
+                and fast_arr[i] > slow_arr[i]
+                and rsi_arr[i] > 50.0
+                and closes[i] > opens[i]
+                and closes[i] > fast_arr[i]
+                and (lows[i] <= slow_arr[i] + cur_atr * 0.25 or lows[i - 1] <= slow_arr[i - 1] + cur_atr * 0.2)
+                and (hb or (closes[i] - opens[i]) >= cur_atr * 0.45)
+            ):
+                buy_ok = True
+                setup_name = "Trend Pullback"
+            elif (
+                below_trend
+                and fast_arr[i] < slow_arr[i]
+                and rsi_arr[i] < 50.0
+                and closes[i] < opens[i]
+                and closes[i] < fast_arr[i]
+                and (highs[i] >= slow_arr[i] - cur_atr * 0.25 or highs[i - 1] >= slow_arr[i - 1] - cur_atr * 0.2)
+                and (hs or (opens[i] - closes[i]) >= cur_atr * 0.45)
+            ):
+                sell_ok = True
+                setup_name = "Trend Pullback"
+            # Setup D: SMC BOS / CHoCH Momentum Breakout
+            elif ev_now and ev_now["direction"] == "BULLISH" and above_trend and rsi_arr[i] > 52.0 and closes[i] > fast_arr[i]:
+                buy_ok = True
+                setup_name = f"SMC {ev_now['type']}"
+            elif ev_now and ev_now["direction"] == "BEARISH" and below_trend and rsi_arr[i] < 48.0 and closes[i] < fast_arr[i]:
+                sell_ok = True
+                setup_name = f"SMC {ev_now['type']}"
+
         if cfg["require_engulfing"]:
             buy_ok = buy_ok and hb
             sell_ok = sell_ok and hs
-        bb = event_bias_map.get(i, "RANGING")
         if cfg["require_smc_bias"]:
             buy_ok = buy_ok and bb == "BULLISH"
             sell_ok = sell_ok and bb == "BEARISH"
         if not buy_ok and not sell_ok:
             continue
 
-        cur_atr = atr_arr[i] or last_atr
+        last_sig_bar = i
         entry = closes[i]
         sl_d = cur_atr * sl_mult
         tp_d = sl_d * rr_ratio
@@ -617,7 +678,7 @@ def run_full_analysis_pure(
         tp3 = entry + sl_d * (rr_ratio + 1.0) if buy_ok else entry - sl_d * (rr_ratio + 1.0)
 
         score = 35
-        reasons = ["EMA Cross"]
+        reasons = [setup_name]
         if (buy_ok and closes[i] > trend_arr[i]) or (sell_ok and closes[i] < trend_arr[i]):
             score += 15; reasons.append("EMA 200 Trend")
         if (buy_ok and rsi_arr[i] > 50) or (sell_ok and rsi_arr[i] < 50):
@@ -642,15 +703,18 @@ def run_full_analysis_pure(
                 if lows[j] <= tp:
                     outcome, pnl_r = "WIN", rr_ratio; break
 
+        floating_pips = round(((closes[-1] - entry) if buy_ok else (entry - closes[-1])) / pip, 1) if outcome == "ACTIVE" else None
+
         ts = times[i]
         signals.append({
             "id": f"{direction}_{ts}", "index": i, "time": ts,
             "time_wib": datetime.fromtimestamp(ts, tz=WIB_TZ).strftime("%d %b %H:%M WIB"),
-            "direction": direction, "entry": round(entry, digits),
+            "direction": direction, "setup": setup_name, "entry": round(entry, digits),
             "sl": round(sl, digits), "tp1": round(tp1, digits), "tp": round(tp, digits), "tp3": round(tp3, digits),
             "sl_pips": round(sl_d / pip, 1), "tp_pips": round(tp_d / pip, 1), "rr": rr_ratio,
             "confluence": min(100, score), "reasons": reasons, "pattern": pat["label"] if pat else "-",
-            "outcome": outcome, "pnl_r": round(pnl_r, 2), "is_fresh": i == n - 2,
+            "outcome": outcome, "pnl_r": round(pnl_r, 2), "floating_pips": floating_pips,
+            "is_fresh": i == n - 2,
         })
 
     closed_s = [s for s in signals if s["outcome"] in ("WIN", "LOSS")]
