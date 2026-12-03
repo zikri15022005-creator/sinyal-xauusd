@@ -733,6 +733,16 @@ def run_full_analysis_pure(
         if cfg["require_smc_bias"]:
             buy_ok = buy_ok and bb == "BULLISH"
             sell_ok = sell_ok and bb == "BEARISH"
+        # Anti-Fakeout Wick Guard (Intraday M1-M30): block BUY on strong upper rejection, SELL on strong lower rejection
+        if str(timeframe) in ("1", "5", "15", "30"):
+            c_body = max(abs(closes[i] - opens[i]), 1e-9)
+            c_up_wick = highs[i] - max(opens[i], closes[i])
+            c_dn_wick = min(opens[i], closes[i]) - lows[i]
+            if buy_ok and c_up_wick > c_body * 1.2 and c_up_wick >= cur_atr * 0.45:
+                buy_ok = False
+            if sell_ok and c_dn_wick > c_body * 1.2 and c_dn_wick >= cur_atr * 0.45:
+                sell_ok = False
+
         if not buy_ok and not sell_ok:
             continue
 
